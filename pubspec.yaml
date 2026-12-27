@@ -1,0 +1,29 @@
+name: sardry_crash_logger
+description: "クラッシュ捕捉・クラッシュログの保存・機密情報のサニタイズを行う汎用 Flutter プラグイン"
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  meta: ^1.19.0
+  path_provider: ^2.1.6
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.tomadoi.app.sardry_crash_logger
+        pluginClass: SardryCrashLoggerPlugin
+      linux:
+        pluginClass: SardryCrashLoggerPlugin
+      windows:
+        pluginClass: SardryCrashLoggerPluginCApi
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

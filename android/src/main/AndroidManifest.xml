@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="com.tomadoi.app.sardry_crash_logger">
+
+  <application>
+    <provider
+      android:name="com.tomadoi.app.sardry_crash_logger.CrashLogInitProvider"
+      android:authorities="${applicationId}.sardry_crash_logger.init"
+      android:exported="false"
+      android:initOrder="1000" />
+  </application>
+</manifest>
