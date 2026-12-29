@@ -53,8 +53,10 @@ jobs:
           from pathlib import Path
           pubspec = Path("build_check_app/pubspec.yaml")
           text = pubspec.read_text(encoding="utf-8")
+          needle = "  flutter:\n    sdk: flutter\n"
+          assert needle in text, "flutter dependency block not found in pubspec.yaml"
           text = text.replace(
-              "  flutter:\n    sdk: flutter\n",
+              needle,
               "  flutter:\n    sdk: flutter\n  sardry_crash_logger:\n    path: ..\n",
               1,
           )
@@ -92,8 +94,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           flutter create --platforms=windows --no-pub build_check_app
-          $pubspecPath = "build_check_app/pubspec.yaml"
+          $pubspecPath = Join-Path $PWD "build_check_app/pubspec.yaml"
           $text = [System.IO.File]::ReadAllText($pubspecPath)
           $needle = "  flutter:`n    sdk: flutter`n"
           if ($text.Contains("`r`n")) {
@@ -106,7 +109,7 @@ jobs:
           if ($idx -lt 0) { throw "flutter dependency block not found in pubspec.yaml" }
           $text = $text.Substring(0, $idx) + $replacement + $text.Substring($idx + $needle.Length)
           [System.IO.File]::WriteAllText($pubspecPath, $text)
-          $mainDart = @"
+          $mainDart = @'
           import 'package:flutter/widgets.dart';
           import 'package:sardry_crash_logger/sardry_crash_logger.dart';
           void main() {
@@ -119,8 +122,8 @@ jobs:
               runApp(const SizedBox.shrink());
             });
           }
-          "@
-          [System.IO.File]::WriteAllText("build_check_app/lib/main.dart", $mainDart)
+          '@
+          [System.IO.File]::WriteAllText((Join-Path $PWD "build_check_app/lib/main.dart"), $mainDart)
           Set-Location build_check_app
           flutter pub get
           flutter build windows --release
@@ -149,15 +152,18 @@ jobs:
           from pathlib import Path
           pubspec = Path("build_check_app/pubspec.yaml")
           text = pubspec.read_text(encoding="utf-8")
+          needle = "  flutter:\n    sdk: flutter\n"
+          assert needle in text, "flutter dependency block not found in pubspec.yaml"
           text = text.replace(
-              "  flutter:\n    sdk: flutter\n",
+              needle,
               "  flutter:\n    sdk: flutter\n  sardry_crash_logger:\n    path: ..\n",
               1,
           )
           pubspec.write_text(text, encoding="utf-8")
           gradle = Path("build_check_app/android/app/build.gradle.kts")
           gtext = gradle.read_text(encoding="utf-8")
-          gtext = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 30", gtext)
+          gtext, count = re.subn(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 30", gtext)
+          assert count == 1, f"expected 1 minSdk replacement, got {count}"
           gradle.write_text(gtext, encoding="utf-8")
           Path("build_check_app/lib/main.dart").write_text(
               "import 'package:flutter/widgets.dart';\n"
