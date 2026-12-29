@@ -478,7 +478,7 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers) {
           static_cast<DWORD>(sizeof(module_info));
       if (symbols_initialized &&
           SymGetModuleInfoW64(process, frame.AddrPC.Offset, &module_info)) {
-        module_base = module_info.BaseOfDll;
+        module_base = module_info.BaseOfImage;
         line += module_info.ModuleName;
       } else {
         line += L"<module>";
