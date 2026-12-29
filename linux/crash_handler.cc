@@ -427,9 +427,14 @@ std::string DefaultDirectory() {
   return base + "/" + app + "/crash_logs";
 }
 
+bool g_initialized = false;
+
 }  // namespace
 
 void crash_handler_initialize() {
+  std::lock_guard<std::mutex> lock(g_configure_mutex);
+  if (g_initialized) return;
+  g_initialized = true;
   const std::string directory = DefaultDirectory();
   StoreImmutableString(&g_directory, directory.c_str());
   StoreImmutableString(&g_app_name, "Application");

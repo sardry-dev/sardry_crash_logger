@@ -35,8 +35,11 @@ std::atomic<const std::wstring*> g_app_name{nullptr};
 std::atomic<const std::wstring*> g_app_info{nullptr};
 std::atomic<int> g_max_files{kMaxCrashLogFiles};
 LPTOP_LEVEL_EXCEPTION_FILTER g_previous_filter = nullptr;
-bool g_symbols_initialized = false;
+std::atomic<bool> g_symbols_initialized{false};
+bool g_initialized = false;
 std::mutex g_configure_mutex;
+
+LONG WINAPI CrashExceptionFilter(EXCEPTION_POINTERS* exception_pointers);
 
 void StoreImmutableString(std::atomic<const std::wstring*>* target,
                           const std::wstring& value) {
@@ -350,7 +353,8 @@ std::wstring HexValue(DWORD64 value) {
 }
 
 LONG CallPreviousFilter(EXCEPTION_POINTERS* exception_pointers) {
-  if (g_previous_filter != nullptr) {
+  if (g_previous_filter != nullptr &&
+      g_previous_filter != CrashExceptionFilter) {
     return g_previous_filter(exception_pointers);
   }
   return EXCEPTION_CONTINUE_SEARCH;
@@ -436,7 +440,8 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers) {
       exception_pointers->ContextRecord != nullptr) {
     const HANDLE process = GetCurrentProcess();
     const HANDLE thread = GetCurrentThread();
-    const bool symbols_initialized = g_symbols_initialized;
+    const bool symbols_initialized =
+        g_symbols_initialized.load(std::memory_order_acquire);
 
     CONTEXT context = *exception_pointers->ContextRecord;
     STACKFRAME64 frame;
@@ -478,7 +483,7 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers) {
           static_cast<DWORD>(sizeof(module_info));
       if (symbols_initialized &&
           SymGetModuleInfoW64(process, frame.AddrPC.Offset, &module_info)) {
-        module_base = module_info.BaseOfDll;
+        module_base = module_info.BaseOfImage;
         line += module_info.ModuleName;
       } else {
         line += L"<module>";
@@ -503,7 +508,8 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers) {
         source_line.SizeOfStruct = static_cast<DWORD>(sizeof(source_line));
         DWORD line_displacement = 0;
         if (SymGetLineFromAddrW64(process, frame.AddrPC.Offset,
-                                  &line_displacement, &source_line)) {
+                                  &line_displacement, &source_line) &&
+            source_line.FileName != nullptr) {
           line += L" (";
           line += source_line.FileName;
           line += L":" + std::to_wstring(source_line.LineNumber) + L")";
@@ -534,6 +540,9 @@ LONG WINAPI CrashExceptionFilter(EXCEPTION_POINTERS* exception_pointers) {
 }  // namespace
 
 void crash_handler_initialize() {
+  std::lock_guard<std::mutex> lock(g_configure_mutex);
+  if (g_initialized) return;
+  g_initialized = true;
   const std::wstring directory = DefaultDirectory();
   StoreImmutableString(&g_directory, directory);
   StoreImmutableString(&g_app_name, L"Application");
@@ -543,19 +552,25 @@ void crash_handler_initialize() {
   g_enabled.store(GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES,
                   std::memory_order_release);
   SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
-  g_symbols_initialized =
-      SymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
-  g_previous_filter = SetUnhandledExceptionFilter(CrashExceptionFilter);
+  g_symbols_initialized.store(
+      SymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE,
+      std::memory_order_release);
+  const LPTOP_LEVEL_EXCEPTION_FILTER previous =
+      SetUnhandledExceptionFilter(CrashExceptionFilter);
+  if (previous != CrashExceptionFilter) {
+    g_previous_filter = previous;
+  }
 }
 
 void crash_handler_shutdown() {
   std::lock_guard<std::mutex> lock(g_configure_mutex);
-  if (g_symbols_initialized) {
-    SymCleanup(GetCurrentProcess());
-    g_symbols_initialized = false;
-  }
+  if (!g_initialized) return;
+  g_initialized = false;
   SetUnhandledExceptionFilter(g_previous_filter);
   g_previous_filter = nullptr;
+  if (g_symbols_initialized.exchange(false, std::memory_order_acq_rel)) {
+    SymCleanup(GetCurrentProcess());
+  }
 }
 
 void crash_handler_configure(bool enabled,
